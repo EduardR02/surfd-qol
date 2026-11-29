@@ -1068,7 +1068,10 @@ const social={available:true,block(){},isBlocked:()=>false},menuActions={opened:
 function playerMenu(_){return \`\${!_.guest&&social.available&&social.block?\`<button data-act="block">Block</button>\`:""}\`}
 function playerAction(H,_){H==="profile"&&menuActions.profile(_.id,_.name)}
 function leaveRoom(){connection?.disconnect(),active=null,connection=null}
-const document={body:{lastElementChild:null,append(node){document.body.lastElementChild=node}},createElement:tag=>({tag,className:""})};
+const document={body:{lastElementChild:null,append(node){document.body.lastElementChild=node}},createElement:tag=>{
+  const classList=new Set();
+  return {tag,className:"",classList,setAttribute(name,value){this[name]=value}};
+}};
 function mapChangeDialog(n){const e=document.createElement("dialog");e.className="nominate-window map-change-window",document.body.append(e);return{open(){e.opened=n.state()},state(m){e.state=m},error(){},close(){e.closed=!0}}}
 let activeRoom=null,soloResets=0;
 function resetSolo(){soloResets++}
@@ -1079,9 +1082,19 @@ function legacyPlayerActions(player){
   const report=document.createElement("button");
   if(report.textContent="Report",report.onclick=()=>{connection.report(player.id)},player.moderator){
     const moderate=document.createElement("button");moderate.textContent="Moderate",moderate.onclick=()=>{connection.moderate(player.id)};
+    return [report,moderate];
   }
+  return [report];
 }
 ` + nativeSocialSource;
+
+const currentRoomSource = roomSource
+  .replace('disconnect(){this.watchTarget=null', 'disconnect(){this.refreshAgain=!1,this.watchTarget=null')
+  .replace('command=token.replace(/^[!/]/,"").toLowerCase();if(command==="played")',
+    'command=token.replace(/^[!/]/,"").toLowerCase();if(courses.onCommand?.(command,argument))return;if(command==="played")')
+  .replace('function nativeCommand(text)', 'const courses={onCommand(command){if(command!=="b")return false;nativeQueries.push(command);return true}};function nativeCommand(text)')
+  .replace('moderate.textContent="Moderate",moderate.onclick=()=>{connection.moderate(player.id)}',
+    'moderate.textContent="Moderate",moderate.setAttribute("aria-haspopup","menu"),moderate.onclick=()=>connection.moderate(player.id)');
 
 function roomFixture(privateRooms, source = roomSource) {
   let adapter;
@@ -1118,7 +1131,7 @@ function roomFixture(privateRooms, source = roomSource) {
         results:nativeResults,announceResult,client,
         finish:ticket=>{rankedTicket=ticket?{ticket:{id:ticket}}:null;return nativeFinish({},true)},
         menu:open=>{nativeMenu.hidden=!open;nativeFrame()},frame:nativeFrame,label:roomLabel},
-      ui:{serverMenu,serverMenuAction,page:document,lobby,enter:room=>{activeRoom=room},soloResets:()=>soloResets},
+      ui:{serverMenu,serverMenuAction,legacyPlayerActions,page:document,lobby,enter:room=>{activeRoom=room},soloResets:()=>soloResets},
       playerMenu,playerAction,menuActions,account,signOut:()=>{client.session=null;for(const listener of client.listeners)listener()}};
   `)({__SURFD_QOL__: {privateRooms, attach: value => { adapter = value; }}}, fetch, WebSocket, setInterval, clearInterval);
   return {adapter, runtime, requests, sockets, warnings, instrumented, intervals,
@@ -1526,8 +1539,8 @@ describe('optional native private room instrumentation', () => {
     expect(adapter.rooms.selected()).toBe('p-aaaaaaaaaaaa');
   });
 
-  test('private chunks deliver complete large rosters', () => {
-    const {runtime} = roomFixture(privateFixtureHooks());
+  test.each([['previous', roomSource], ['current', currentRoomSource]])('%s room transport assembles large rosters and drops fragments on disconnect', (_, source) => {
+    const {runtime} = roomFixture(privateFixtureHooks(), source);
     const room=runtime.room;
     room.roomId='p-aaaaaaaaaaaa';
     const message={type:'roster',players:Array.from({length:2000},(_,slot)=>({slot,name:'Surfer '+slot,connectionId:'connection-'+slot}))};
@@ -1539,6 +1552,7 @@ describe('optional native private room instrumentation', () => {
     room.receive(JSON.stringify({type:'room-chunk',data:'unfinished',final:false}));
     // Disconnecting drops the unfinished fragments, so they cannot block a later message.
     room.disconnect();
+    room.roomId='p-aaaaaaaaaaaa';
     room.receive(JSON.stringify({type:'roster',players:[]}));
     expect(room.message).toEqual({type:'roster',players:[]});
   });
@@ -1889,10 +1903,10 @@ describe('native community behavior integration', () => {
     expect(visibility.at(-1)).toBe(true);
   });
 
-  test('community command replies use native local chat; unhandled and official commands stay native', () => {
+  test.each([['previous', roomSource], ['current', currentRoomSource]])('%s command handler keeps community replies local and passes other commands through', (build, source) => {
     const commands = [], fixture = roomFixture(socialHooks({
       commandReply: (command, id) => { commands.push({command, id}); return command === '/help' ? 'Community help' : null; }
-    }));
+    }), source);
     const native = fixture.runtime.native;
     native.setRoom(communityId);
     native.command('/help');
@@ -1907,6 +1921,20 @@ describe('native community behavior integration', () => {
     native.command('/help');
     expect(commands).toHaveLength(3);
     expect(native.nativeReplies.slice(-2)).toEqual(['Official help', 'Official help']);
+    if (build === 'current') {
+      native.setRoom(communityId);
+      native.command('/b');
+      expect(native.nativeQueries).toEqual(['played', 'b']);
+    }
+  });
+
+  test('current scoreboard actions retain their labels and can be hidden in community rooms', () => {
+    const {runtime} = roomFixture(privateFixtureHooks(), currentRoomSource);
+    const [report, moderate] = runtime.ui.legacyPlayerActions({moderator: true});
+    expect([report.textContent, moderate.textContent]).toEqual(['Report', 'Moderate']);
+    expect(report.classList.has('qol-room-report')).toBe(true);
+    expect(moderate.classList.has('qol-room-moderate')).toBe(true);
+    expect(moderate['aria-haspopup']).toBe('menu');
   });
 
   test('community room records and unverified completions get room wording; site results keep native wording', () => {

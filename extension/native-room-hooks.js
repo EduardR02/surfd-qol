@@ -27,7 +27,8 @@ export function nativeRoomHooks(source, hook, lobby) {
   }
   try {
     const reply = unique(source, new RegExp(`(${identifier})\\("Use /vote followed by one of the displayed numbers\\."\\)`, 'g'), 'native command reply')[1];
-    const command = unique(source, new RegExp(`function (${identifier})\\((${identifier})\\)\\{const\\[(${identifier}),\\.\\.\\.(${identifier})\\]=\\2\\.trim\\(\\)\\.split\\(/\\\\s\\+/\\),(${identifier})=\\4\\.join\\(" "\\),(${identifier})=\\3\\.replace\\(/\\^\\[!/\\]/,""\\)\\.toLowerCase\\(\\);(?:if\\(!${identifier}\\.onCommand\\?\\.\\(\\6,\\5\\)\\)\\{)?if\\(\\6==="played"\\)\\{if\\((${identifier})\\?\\.status==="connected"&&!\\7\\.playtime\\)`, 'g'), 'native command entry');
+    const courseCommand = `${identifier}\\.onCommand\\?\\.\\(\\6,\\5\\)`;
+    const command = unique(source, new RegExp(`function (${identifier})\\((${identifier})\\)\\{const\\[(${identifier}),\\.\\.\\.(${identifier})\\]=\\2\\.trim\\(\\)\\.split\\(/\\\\s\\+/\\),(${identifier})=\\4\\.join\\(" "\\),(${identifier})=\\3\\.replace\\(/\\^\\[!/\\]/,""\\)\\.toLowerCase\\(\\);(?:if\\(!${courseCommand}\\)\\{|if\\(${courseCommand}\\)return;)?if\\(\\6==="played"\\)\\{if\\((${identifier})\\?\\.status==="connected"&&!\\7\\.playtime\\)`, 'g'), 'native command entry');
     const entry = `function ${command[1]}(${command[2]}){`;
     source = source.replace(entry, () => `${entry}if(${community(`${command[7]}?.roomId`)}){const __qolReply=${hook}?.commandReply(${command[2]},${command[7]}.roomId);if(typeof __qolReply==="string"){${reply}(__qolReply);return}}`);
   } catch (error) {

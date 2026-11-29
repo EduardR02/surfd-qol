@@ -507,9 +507,9 @@ function roomUiHooks(source, hook) {
   });
   optional('Legacy room action visibility', () => {
     const report = unique(source, new RegExp(`if\\((${identifier})\\.textContent="Report",\\1\\.onclick=\\(\\)=>\\{`, 'g'), 'legacy player report');
-    const moderate = unique(source, new RegExp(`(${identifier})\\.textContent="Moderate",\\1\\.onclick=\\(\\)=>\\{`, 'g'), 'legacy player moderation');
-    source = source.replace(report[0], () => `if(${report[1]}.classList.add("qol-room-report"),${report[1]}.textContent="Report",${report[1]}.onclick=()=>{`);
-    source = source.replace(moderate[0], () => `${moderate[1]}.classList.add("qol-room-moderate"),${moderate[1]}.textContent="Moderate",${moderate[1]}.onclick=()=>{`);
+    const moderate = unique(source, new RegExp(`(${identifier})\\.textContent="Moderate"(?=,\\1\\.(?:onclick=\\(\\)=>\\{|setAttribute\\("aria-haspopup","menu"\\)))`, 'g'), 'legacy player moderation');
+    source = source.replace(report[0], () => `if(${report[1]}.classList.add("qol-room-report"),${report[0].slice(3)}`);
+    source = source.replace(moderate[0], () => `${moderate[1]}.classList.add("qol-room-moderate"),${moderate[0]}`);
   });
   optional('Your room menu button', () => {
     const menu = unique(source, new RegExp(`(${identifier})\\.innerHTML=\`\\$\\{(${identifier})\\.guest\\(\\)\\?'<button type="button" class="btn" data-act="signin" `, 'g'), 'room menu');
@@ -555,8 +555,8 @@ function roomHooks(source, client, state) {
     source = source.replace(leave[0], () => leave[0].replace('{', () => `{${hook}?.leave(${leave[2]}?.roomId);`));
     source = source.replace(receive[0], () => receive[0].replace('){', () => ',__qolAssembled=false){'));
     source = source.replace(decode[0], () => `if(typeof ${decode[1]}!="string"||${decode[1]}.length>(__qolAssembled&&/^p-[a-z0-9]{12}$/.test(this.roomId)?${ROOM_MESSAGE_CHARS}:65536)){this.__qolChunks=null;throw Error("Invalid room data")}const ${decode[2]}=JSON.parse(${decode[1]});if(${decode[2]}.type==="room-chunk"&&/^p-[a-z0-9]{12}$/.test(this.roomId)){if(__qolAssembled||typeof ${decode[2]}.data!=="string"||typeof ${decode[2]}.final!=="boolean"){this.__qolChunks=null;throw Error("Invalid room chunk")}const chunks=this.__qolChunks??={parts:[],length:0};if(chunks.parts.length>=${ROOM_CHUNKS}||chunks.length+${decode[2]}.data.length>${ROOM_MESSAGE_CHARS}){this.__qolChunks=null;throw Error("Invalid room chunk")}chunks.parts.push(${decode[2]}.data);chunks.length+=${decode[2]}.data.length;if(${decode[2]}.final){this.__qolChunks=null;this.receive(chunks.parts.join(""),true)}return}if(this.__qolChunks){this.__qolChunks=null;throw Error("Invalid room chunk")}`);
-    const disconnect = unique(source, /disconnect\(\)\{this\.watchTarget=null/g, 'room disconnect');
-    source = source.replace(disconnect[0], () => 'disconnect(){this.__qolChunks=null;this.watchTarget=null');
+    const disconnect = unique(source, /disconnect\(\)\{(?:this\.refreshAgain=!1,)?this\.watchTarget=null/g, 'room disconnect');
+    source = source.replace(disconnect[0], () => disconnect[0].replace('{', '{this.__qolChunks=null;'));
     const listBody = list[0].slice('async list(){'.length, -1).replace(`return ${list[2]}.servers`, () => `return ${hook}?.mergeRooms(${list[2]}.servers)??${list[2]}.servers`);
     source = source.replace(list[0], () => `async list(){try{${listBody}}catch(error){const rows=${hook}?.mergeRooms([]);if(rows?.length)return rows;throw error}}`);
     source = source.replace(listUpdate[0], () => `list:(${listUpdate[1]},${listUpdate[2]},${listUpdate[3]})=>${lobby}.updateServers(${hook}?.mergeRooms(${listUpdate[1]})??${listUpdate[1]},${listUpdate[2]},${listUpdate[3]})`);
